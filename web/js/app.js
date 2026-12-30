@@ -196,8 +196,45 @@ function cleanDriver(driver) {
 // ============================================================
 // GLOBAL STATE
 // ============================================================
-const ACTIVE_SEASON_YEAR = 2026;
-const SUPPORTED_SEASONS = [2026, 2027];
+let PREV_SEASON_YEAR = null;
+let ACTIVE_SEASON_YEAR = 2026;
+let NEXT_SEASON_YEAR = 2027;
+let SUPPORTED_SEASONS = [2026, 2027];
+
+async function initSeasonsConfig() {
+  try {
+    const res = await fetch(`api/seasons.json?_t=${Date.now()}`);
+    if (res.ok) {
+      const cfg = await res.json();
+      PREV_SEASON_YEAR = Number(cfg.prev) || null;
+      if (Number(cfg.curr || cfg.active)) ACTIVE_SEASON_YEAR = Number(cfg.curr || cfg.active);
+      NEXT_SEASON_YEAR = Number(cfg.next) || (ACTIVE_SEASON_YEAR + 1);
+      if (Array.isArray(cfg.available) && cfg.available.length > 0) {
+        SUPPORTED_SEASONS = cfg.available.map(Number).filter(Boolean);
+      } else {
+        SUPPORTED_SEASONS = [PREV_SEASON_YEAR, ACTIVE_SEASON_YEAR, Number(cfg.next) || null].filter(Boolean);
+      }
+    }
+  } catch (_) {}
+
+  renderSeasonMenu();
+  const saved = parseInt(localStorage.getItem("selectedSeason") || "", 10);
+  if (SUPPORTED_SEASONS.includes(saved)) {
+    currentSeasonYear = saved;
+  } else {
+    const nowYear = new Date().getFullYear();
+    currentSeasonYear = SUPPORTED_SEASONS.includes(nowYear) ? nowYear : ACTIVE_SEASON_YEAR;
+  }
+  updateSeasonUI();
+}
+
+function renderSeasonMenu() {
+  const menu = document.getElementById("season-menu");
+  if (!menu) return;
+  menu.innerHTML = SUPPORTED_SEASONS.map(year => `
+    <button type="button" class="season-option${Number(year) === Number(currentSeasonYear) ? " on" : ""}" data-year="${year}" onclick="selectSeason(${year})" role="menuitem">${year}</button>
+  `).join("");
+}
 
 function getInitialSeason() {
   const saved = parseInt(localStorage.getItem("selectedSeason") || "", 10);
@@ -358,19 +395,29 @@ function normalizeSportstimesCalendar(data, seasonYear) {
 }
 
 async function fetchCustomSchedule(seasonYear = currentSeasonYear) {
-  const localUrl = Number(seasonYear) === ACTIVE_SEASON_YEAR ? CALENDAR_URL : `api/${seasonYear}.json`;
-  try {
-    const res = await fetch(localUrl);
-    if (res.ok) {
-      const data = await res.json();
-      const races = data?.MRData?.RaceTable?.Races || [];
-      races.forEach(r => {
-        r.raceName = normalizeRaceName(r.raceName);
-      });
-      if (races.length > 0) return races;
+  const yr = Number(seasonYear);
+  const candidates = yr === ACTIVE_SEASON_YEAR
+    ? [CALENDAR_URL, `api/${yr}.json`]
+    : yr === PREV_SEASON_YEAR
+      ? ["api/prev.json", `api/${yr}.json`]
+      : yr === NEXT_SEASON_YEAR
+        ? ["api/next.json", `api/${yr}.json`]
+        : [`api/${yr}.json`];
+
+  for (const localUrl of candidates) {
+    try {
+      const res = await fetch(localUrl);
+      if (res.ok) {
+        const data = await res.json();
+        const races = data?.MRData?.RaceTable?.Races || [];
+        races.forEach(r => {
+          r.raceName = normalizeRaceName(r.raceName);
+        });
+        if (races.length > 0) return races;
+      }
+    } catch (e) {
+      console.warn(`⚠️ Local schedule fetch failed for ${localUrl}:`, e);
     }
-  } catch (e) {
-    console.warn(`⚠️ Local schedule fetch failed for ${seasonYear}, trying upstream:`, e);
   }
 
   // Fallback directly to Sportstimes community DB (especially useful for 2027 preview before next API build)
@@ -388,12 +435,17 @@ async function fetchCustomSchedule(seasonYear = currentSeasonYear) {
 // ============================================================
 // API: Custom - Results, Standings
 // ============================================================
-async function fetchCustomData() {
+async function fetchCustomData(seasonYear = ACTIVE_SEASON_YEAR) {
+  const isPrev = Number(seasonYear) === PREV_SEASON_YEAR;
+  const rUrl = isPrev ? "api/prev_results.json" : RESULTS_URL;
+  const sUrl = isPrev ? "api/prev_standings.json" : STANDINGS_URL;
+  const qUrl = isPrev ? "api/prev_qualifying.json" : QUALIFYING_URL;
+
   try {
     const [r, d, q] = await Promise.all([
-      fetch(RESULTS_URL),
-      fetch(STANDINGS_URL),
-      fetch(QUALIFYING_URL).catch(e => {
+      fetch(rUrl),
+      fetch(sUrl),
+      fetch(qUrl).catch(e => {
         console.warn("⚠️ Qualifying fetch failed, using empty fallback:", e);
         return { ok: true, json: () => ({ MRData: { RaceTable: { Races: [] } } }) };
       })
@@ -1100,11 +1152,14 @@ async function fetchAll() {
 
   try {
     const isActiveSeason = targetSeason === ACTIVE_SEASON_YEAR;
-    // Fetch schedule (plus OpenF1/Results/Standings only for active season)
+    const isPrevSeason = targetSeason === PREV_SEASON_YEAR;
+    // Fetch schedule (plus Results/Standings for curr & prev; OpenF1 live only for active season)
     const [openF1Sessions, customSchedule, customData] = await Promise.all([
       isActiveSeason ? fetchOpenF1Sessions(targetSeason) : Promise.resolve(null),
       fetchCustomSchedule(targetSeason),
-      isActiveSeason ? fetchCustomData() : Promise.resolve({ completed: [], standings: [], qualis: [] })
+      (isActiveSeason || isPrevSeason)
+        ? fetchCustomData(targetSeason)
+        : Promise.resolve({ completed: [], standings: [], constructors: [], qualis: [] })
     ]);
 
     // Ignore stale response if user switched seasons mid-fetch
@@ -1172,8 +1227,8 @@ document.addEventListener("keydown", (e) => {
 // Extension promo init
 initExtensionPromo();
 
-// Initial fetch
-fetchAll();
+// Initial fetch (load dynamic season config first)
+initSeasonsConfig().then(fetchAll);
 
 // Periodic refresh
 setInterval(fetchAll, 600000);  // Refresh data every 10 minutes

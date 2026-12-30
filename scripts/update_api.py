@@ -5,10 +5,13 @@ import os
 import sys
 import io
 import re
+from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 
-CURRENT_YEAR = "2026"
+CURRENT_YEAR = os.environ.get("F1_SEASON_YEAR") or str(max(2026, datetime.now(timezone.utc).year))
+PREV_YEAR = str(int(CURRENT_YEAR) - 1)
+NEXT_YEAR = str(int(CURRENT_YEAR) + 1)
 
 def get_column_by_substring(df, substrings):
     """Finds a column index matching any of the given substrings (case-insensitive)."""
@@ -104,9 +107,9 @@ def parse_driver_name(raw_name):
         
     return given_name.strip(), family_name.strip(), code.strip()
 
-def get_race_name_to_round_mapping():
+def get_race_name_to_round_mapping(year=CURRENT_YEAR):
     """Fetches F1Calendar.com data and returns a mapping from normalized race name to round number."""
-    url = f"https://raw.githubusercontent.com/sportstimes/f1/main/_db/f1/{CURRENT_YEAR}.json"
+    url = f"https://raw.githubusercontent.com/sportstimes/f1/main/_db/f1/{year}.json"
     mapping = {}
     country_aliases = {
         "australia": "australian",
@@ -164,19 +167,29 @@ def get_race_name_to_round_mapping():
         print(f"⚠️ Warning: Could not generate race name to round mapping: {e}")
     return mapping
 
-def scrape_standings():
-    print("Scraping Official F1 Standings...")
-    url = f"https://www.formula1.com/en/results.html/{CURRENT_YEAR}/drivers.html"
+def scrape_standings(year=CURRENT_YEAR, output_path="web/api/standings.json"):
+    print(f"Scraping Official F1 Standings ({year})...")
+    url = f"https://www.formula1.com/en/results.html/{year}/drivers.html"
     
     try:
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
         response = requests.get(url, headers=headers, timeout=15)
+        if response.status_code == 404:
+            os.makedirs(os.path.dirname(output_path) or "web/api", exist_ok=True)
+            with open(output_path, "w", encoding="utf-8") as f:
+                json.dump({"MRData": {"StandingsTable": {"season": year, "StandingsLists": []}}}, f, indent=2)
+            print(f"ℹ️ No standings published yet for {year} (404); wrote empty standings.")
+            return
         if response.status_code != 200:
             raise ValueError(f"HTTP Status {response.status_code}")
-            
+
         tables = pd.read_html(io.StringIO(response.text))
         if not tables:
-            raise ValueError("No tables found on the F1 standings page.")
+            os.makedirs(os.path.dirname(output_path) or "web/api", exist_ok=True)
+            with open(output_path, "w", encoding="utf-8") as f:
+                json.dump({"MRData": {"StandingsTable": {"season": year, "StandingsLists": []}}}, f, indent=2)
+            print(f"ℹ️ No standings table yet for {year}; wrote empty standings.")
+            return
         df = tables[0]
         
         pos_idx = get_column_by_substring(df, ['pos', 'position'])
@@ -212,7 +225,7 @@ def scrape_standings():
         # breaks whenever drivers swap teams mid-season).
         constructor_list = []
         try:
-            team_url = f"https://www.formula1.com/en/results.html/{CURRENT_YEAR}/team.html"
+            team_url = f"https://www.formula1.com/en/results.html/{year}/team.html"
             team_res = requests.get(team_url, headers=headers, timeout=15)
             if team_res.status_code == 200:
                 team_tables = pd.read_html(io.StringIO(team_res.text))
@@ -245,23 +258,24 @@ def scrape_standings():
         ergast_json = {
             "MRData": {
                 "StandingsTable": {
+                    "season": year,
                     "StandingsLists": [standings_entry]
                 }
             }
         }
 
-        os.makedirs("web/api", exist_ok=True)
-        with open("web/api/standings.json", "w", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(output_path) or "web/api", exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
             json.dump(ergast_json, f, indent=2)
-        print("✅ Standings updated successfully.")
+        print(f"✅ Standings ({year}) updated successfully.")
 
     except Exception as e:
         print(f"❌ Failed to scrape standings: {e}")
         raise e
 
-def scrape_race_results(name_to_round):
-    print("Scraping Official F1 Race Winners and Podiums...")
-    master_url = f"https://www.formula1.com/en/results.html/{CURRENT_YEAR}/races.html"
+def scrape_race_results(name_to_round, year=CURRENT_YEAR, output_path="web/api/results.json"):
+    print(f"Scraping Official F1 Race Winners and Podiums ({year})...")
+    master_url = f"https://www.formula1.com/en/results.html/{year}/races.html"
     
     try:
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
@@ -271,12 +285,12 @@ def scrape_race_results(name_to_round):
         race_paths = []
         for a in soup.find_all('a', href=True):
             href = a['href']
-            if f"/{CURRENT_YEAR}/races/" in href and ("race-result" in href or "result.html" in href):
+            if f"/{year}/races/" in href and ("race-result" in href or "result.html" in href):
                 full_url = urljoin(master_url, href)
                 race_paths.append(full_url)
                 
         race_paths = list(dict.fromkeys(race_paths))
-        print(f"Found {len(race_paths)} valid {CURRENT_YEAR} race links to scan.")
+        print(f"Found {len(race_paths)} valid {year} race links to scan.")
         
         races_list = []
         for detail_url in race_paths:
@@ -359,23 +373,24 @@ def scrape_race_results(name_to_round):
         ergast_json = {
             "MRData": {
                 "RaceTable": {
+                    "season": year,
                     "Races": races_list
                 }
             }
         }
 
-        os.makedirs("web/api", exist_ok=True)
-        with open("web/api/results.json", "w", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(output_path) or "web/api", exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
             json.dump(ergast_json, f, indent=2)
-        print("✅ Full Race Results (Podiums) updated successfully.")
+        print(f"✅ Full Race Results ({year}) updated successfully.")
 
     except Exception as e:
         print(f"❌ Failed to scrape race details: {e}")
         raise e
 
-def scrape_qualifying_results(name_to_round):
-    print("Scraping Official F1 Qualifying Results...")
-    master_url = f"https://www.formula1.com/en/results.html/{CURRENT_YEAR}/races.html"
+def scrape_qualifying_results(name_to_round, year=CURRENT_YEAR, output_path="web/api/qualifying.json"):
+    print(f"Scraping Official F1 Qualifying Results ({year})...")
+    master_url = f"https://www.formula1.com/en/results.html/{year}/races.html"
     
     try:
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
@@ -385,12 +400,12 @@ def scrape_qualifying_results(name_to_round):
         race_paths = []
         for a in soup.find_all('a', href=True):
             href = a['href']
-            if f"/{CURRENT_YEAR}/races/" in href and ("race-result" in href or "result.html" in href):
+            if f"/{year}/races/" in href and ("race-result" in href or "result.html" in href):
                 full_url = urljoin(master_url, href)
                 race_paths.append(full_url)
                 
         race_paths = list(dict.fromkeys(race_paths))
-        print(f"Found {len(race_paths)} valid {CURRENT_YEAR} race links to check for qualifying.")
+        print(f"Found {len(race_paths)} valid {year} race links to check for qualifying.")
         
         qualis_list = []
         for detail_url in race_paths:
@@ -505,15 +520,16 @@ def scrape_qualifying_results(name_to_round):
         ergast_json = {
             "MRData": {
                 "RaceTable": {
+                    "season": year,
                     "Races": qualis_list
                 }
             }
         }
         
-        os.makedirs("web/api", exist_ok=True)
-        with open("web/api/qualifying.json", "w", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(output_path) or "web/api", exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
             json.dump(ergast_json, f, indent=2)
-        print("✅ Qualifying Results updated successfully.")
+        print(f"✅ Qualifying Results ({year}) updated successfully.")
         
     except Exception as e:
         print(f"❌ Failed to scrape qualifying details: {e}")
@@ -588,20 +604,86 @@ def generate_clean_calendar(year=CURRENT_YEAR, output_path="web/api/current.json
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(ergast_json, f, indent=2)
         print(f"✅ Calendar ({year}) cached to {output_path} successfully.")
+        return True
 
     except Exception as e:
         print(f"❌ Failed to parse {year} community sessions: {e}")
         if required:
             raise e
+        return False
+
+def ensure_prev_season():
+    """Preserves/generates previous season (PREV_YEAR) snapshots under web/api/prev*.json."""
+    try:
+        prev_cal = "web/api/prev.json"
+        prev_std = "web/api/prev_standings.json"
+        prev_res = "web/api/prev_results.json"
+        prev_q = "web/api/prev_qualifying.json"
+
+        if all(os.path.exists(p) for p in (prev_cal, prev_std, prev_res, prev_q)):
+            with open(prev_cal, "r", encoding="utf-8") as f:
+                existing = json.load(f)
+            if str(existing.get("MRData", {}).get("RaceTable", {}).get("season")) == PREV_YEAR:
+                return True
+
+        # If current.json still holds PREV_YEAR (first run after year rollover), archive it directly.
+        if os.path.exists("web/api/current.json"):
+            with open("web/api/current.json", "r", encoding="utf-8") as f:
+                cur_data = json.load(f)
+            cur_season = str(cur_data.get("MRData", {}).get("RaceTable", {}).get("season", ""))
+            if cur_season == PREV_YEAR:
+                for src, dst in [
+                    ("web/api/current.json", prev_cal),
+                    ("web/api/standings.json", prev_std),
+                    ("web/api/results.json", prev_res),
+                    ("web/api/qualifying.json", prev_q),
+                ]:
+                    if os.path.exists(src):
+                        with open(src, "r", encoding="utf-8") as sf, open(dst, "w", encoding="utf-8") as df:
+                            df.write(sf.read())
+                print(f"✅ Archived {PREV_YEAR} into web/api/prev*.json.")
+                return True
+
+        if not generate_clean_calendar(PREV_YEAR, prev_cal, required=False):
+            return False
+        prev_map = get_race_name_to_round_mapping(PREV_YEAR)
+        scrape_standings(PREV_YEAR, prev_std)
+        scrape_race_results(prev_map, PREV_YEAR, prev_res)
+        scrape_qualifying_results(prev_map, PREV_YEAR, prev_q)
+        return True
+    except Exception as e:
+        print(f"⚠️ Warning: Could not prepare prev season ({PREV_YEAR}): {e}")
+        return False
 
 if __name__ == "__main__":
     try:
-        name_to_round = get_race_name_to_round_mapping()
-        scrape_standings()
-        scrape_race_results(name_to_round)
-        scrape_qualifying_results(name_to_round)
+        has_prev = ensure_prev_season()
+        name_to_round = get_race_name_to_round_mapping(CURRENT_YEAR)
+        scrape_standings(CURRENT_YEAR, "web/api/standings.json")
+        scrape_race_results(name_to_round, CURRENT_YEAR, "web/api/results.json")
+        scrape_qualifying_results(name_to_round, CURRENT_YEAR, "web/api/qualifying.json")
         generate_clean_calendar(CURRENT_YEAR, "web/api/current.json", required=True)
-        generate_clean_calendar("2027", "web/api/2027.json", required=False)
+        generate_clean_calendar(CURRENT_YEAR, f"web/api/{CURRENT_YEAR}.json", required=True)
+        has_next = generate_clean_calendar(NEXT_YEAR, "web/api/next.json", required=False)
+        if has_next:
+            generate_clean_calendar(NEXT_YEAR, f"web/api/{NEXT_YEAR}.json", required=False)
+
+        available_seasons = []
+        if has_prev:
+            available_seasons.append(int(PREV_YEAR))
+        available_seasons.append(int(CURRENT_YEAR))
+        if has_next:
+            available_seasons.append(int(NEXT_YEAR))
+
+        seasons_payload = {
+            "prev": int(PREV_YEAR) if has_prev else None,
+            "curr": int(CURRENT_YEAR),
+            "next": int(NEXT_YEAR) if has_next else None,
+            "active": int(CURRENT_YEAR),
+            "available": available_seasons
+        }
+        with open("web/api/seasons.json", "w", encoding="utf-8") as f:
+            json.dump(seasons_payload, f, indent=2)
         print("🚀 API generation completed successfully!")
     except Exception as main_error:
         print(f"💥 Critical API build failure: {main_error}")

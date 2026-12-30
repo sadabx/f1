@@ -19,27 +19,57 @@ async function loadScheduleData() {
     }
   } catch (_) {}
 
-  // 2. Fetch fresh data for both seasons
+  // 2. Fetch fresh data for prev, current, and next seasons
   try {
-    const [res2026, res2027] = await Promise.all([
+    const [resPrev, resCurrent, resNext] = await Promise.all([
+      fetch(`https://f1.trionine.com/api/prev.json?_t=${Date.now()}`).catch(() => null),
       fetch(`https://f1.trionine.com/api/current.json?_t=${Date.now()}`).catch(() => null),
-      fetch(`https://f1.trionine.com/api/2027.json?_t=${Date.now()}`).catch(() => null)
+      fetch(`https://f1.trionine.com/api/next.json?_t=${Date.now()}`).catch(() => null)
     ]);
 
-    let races2026 = [];
-    if (res2026 && res2026.ok) {
-      const data2026 = await res2026.json();
-      races2026 = data2026?.MRData?.RaceTable?.Races || [];
+    let racesCurrent = [];
+    let activeSeason = String(ACTIVE_SEASON_YEAR);
+    if (resCurrent && resCurrent.ok) {
+      const dataCurrent = await resCurrent.json();
+      racesCurrent = dataCurrent?.MRData?.RaceTable?.Races || [];
+      if (dataCurrent?.MRData?.RaceTable?.season) {
+        activeSeason = String(dataCurrent.MRData.RaceTable.season);
+      } else if (racesCurrent[0]?.date) {
+        activeSeason = racesCurrent[0].date.slice(0, 4);
+      }
+      ACTIVE_SEASON_YEAR = Number(activeSeason) || ACTIVE_SEASON_YEAR;
     }
 
-    let races2027 = [];
-    if (res2027 && res2027.ok) {
-      const data2027 = await res2027.json();
-      races2027 = data2027?.MRData?.RaceTable?.Races || [];
+    let racesPrev = [];
+    let prevSeason = String(ACTIVE_SEASON_YEAR - 1);
+    if (resPrev && resPrev.ok) {
+      const dataPrev = await resPrev.json();
+      racesPrev = dataPrev?.MRData?.RaceTable?.Races || [];
+      if (dataPrev?.MRData?.RaceTable?.season) {
+        prevSeason = String(dataPrev.MRData.RaceTable.season);
+      }
+    }
+    PREV_SEASON_YEAR = racesPrev.length > 0 ? Number(prevSeason) : null;
+
+    let nextSeason = String(ACTIVE_SEASON_YEAR + 1);
+    let racesNext = [];
+    if (resNext && resNext.ok) {
+      const dataNext = await resNext.json();
+      racesNext = dataNext?.MRData?.RaceTable?.Races || [];
+      if (dataNext?.MRData?.RaceTable?.season) {
+        nextSeason = String(dataNext.MRData.RaceTable.season);
+      }
+    } else if (activeSeason === "2026") {
+      // Backwards-compatible fallback before next.json is deployed
+      const res2027 = await fetch(`https://f1.trionine.com/api/2027.json?_t=${Date.now()}`).catch(() => null);
+      if (res2027 && res2027.ok) {
+        const data2027 = await res2027.json();
+        racesNext = data2027?.MRData?.RaceTable?.Races || [];
+      }
     }
 
     // Bundled fallback for 2027 if network fetch failed or returned empty
-    if (!races2027 || races2027.length === 0) {
+    if ((!racesNext || racesNext.length === 0) && nextSeason === "2027") {
       try {
         const bundledAssetUrl = (typeof api !== 'undefined' && api?.runtime?.getURL)
           ? api.runtime.getURL('assets/2027.json')
@@ -47,31 +77,44 @@ async function loadScheduleData() {
         const assetRes = await fetch(bundledAssetUrl);
         if (assetRes.ok) {
           const assetData = await assetRes.json();
-          races2027 = assetData?.MRData?.RaceTable?.Races || [];
+          racesNext = assetData?.MRData?.RaceTable?.Races || [];
         }
       } catch (_) {}
     }
 
-    // Fallback for 2026 from existing cache if 2026 fetch failed
-    if ((!races2026 || races2026.length === 0) && allRaces && allRaces.length > 0) {
-      races2026 = allRaces.filter(r => r.season === "2026");
+    // Fallback for active season from existing cache if fetch failed
+    if ((!racesCurrent || racesCurrent.length === 0) && allRaces && allRaces.length > 0) {
+      racesCurrent = allRaces.filter(r => String(r.season) === activeSeason);
     }
 
     // Tag seasons & totals
-    const total2026 = races2026.length || 24;
-    races2026.forEach(r => {
-      r.season = "2026";
-      r.seasonTotal = total2026;
+    const totalPrev = racesPrev.length || 24;
+    racesPrev.forEach(r => {
+      r.season = prevSeason;
+      r.seasonTotal = totalPrev;
     });
 
-    const total2027 = races2027.length || 24;
-    races2027.forEach(r => {
-      r.season = "2027";
-      r.seasonTotal = total2027;
-      r.tbc = true;
+    const totalCurrent = racesCurrent.length || 24;
+    racesCurrent.forEach(r => {
+      r.season = activeSeason;
+      r.seasonTotal = totalCurrent;
     });
 
-    const combined = [...races2026, ...races2027];
+    const totalNext = racesNext.length || 24;
+    racesNext.forEach(r => {
+      r.season = nextSeason;
+      r.seasonTotal = totalNext;
+      r.tbc = Boolean(r.tbc || !r.time);
+    });
+    NEXT_SEASON_YEAR = racesNext.length > 0 ? Number(nextSeason) : (ACTIVE_SEASON_YEAR + 1);
+
+    SUPPORTED_SEASONS = [
+      ...(racesPrev.length > 0 ? [Number(prevSeason)] : []),
+      Number(activeSeason),
+      ...(racesNext.length > 0 ? [Number(nextSeason)] : [])
+    ];
+
+    const combined = [...racesPrev, ...racesCurrent, ...racesNext];
 
     if (combined.length > 0) {
       allRaces = combined;
@@ -83,6 +126,8 @@ async function loadScheduleData() {
       findNextRaceIndex();
       actualNextF1RaceIndex = actualNextRaceIndex;
       renderRoundIndex(actualNextRaceIndex);
+      const resSeasonTitle = document.getElementById('results-season-title');
+      if (resSeasonTitle) resSeasonTitle.textContent = `${ACTIVE_SEASON_YEAR} RACE FINISHES`;
       return;
     }
   } catch (err) {
@@ -184,14 +229,14 @@ async function loadF2ScheduleData() {
   // Fetches directly from the open community source without touching user's website/repo
   const fetchDirectFromSource = async () => {
     try {
-      const res = await fetch(`https://raw.githubusercontent.com/sportstimes/f1/main/_db/f2/2026.json?_t=${Date.now()}`);
+      const res = await fetch(`https://raw.githubusercontent.com/sportstimes/f1/main/_db/f2/${ACTIVE_SEASON_YEAR}.json?_t=${Date.now()}`);
       if (res.ok) {
         const raw = await res.json();
         const parsed = parseRawF2Data(raw);
         if (parsed && parsed.length > 0) {
           const total = parsed.length || 14;
           parsed.forEach(r => {
-            r.season = '2026';
+            r.season = String(ACTIVE_SEASON_YEAR);
             r.seasonTotal = total;
           });
           allF2Races = parsed;
@@ -343,7 +388,7 @@ function renderRoundIndex(idx) {
   const race = allRaces[idx];
   if (!race) return;
 
-  const raceSeason = race.season || (idx >= 23 ? "2027" : "2026");
+  const raceSeason = race.season || String(ACTIVE_SEASON_YEAR);
   currentSeasonYear = Number(raceSeason);
   updateSeasonUI();
 

@@ -303,36 +303,49 @@ function setupNavigation() {
 // ============================================================
 async function loadStandings() {
   const container = document.getElementById('standings-container');
-  if (currentSeasonYear !== ACTIVE_SEASON_YEAR) {
+  const isPrevSeason = PREV_SEASON_YEAR && currentSeasonYear === PREV_SEASON_YEAR;
+  const isActiveSeason = currentSeasonYear === ACTIVE_SEASON_YEAR;
+
+  if (!isActiveSeason && !isPrevSeason) {
     if (container) {
       setSafeContent(container, `
         <div class="empty-standings-notice" style="text-align: center; padding: 48px 24px; color: var(--text-sub);">
           <div style="font-size: 28px; margin-bottom: 12px;">🏆</div>
           <div style="font-size: 15px; font-weight: 700; color: #fff; margin-bottom: 6px;">${currentSeasonYear} Season Standings</div>
-          <div style="font-size: 12px; line-height: 1.5;">Championship standings will be available once the ${currentSeasonYear} season gets underway. Switch back to 2026 to view current standings.</div>
+          <div style="font-size: 12px; line-height: 1.5;">Championship standings will be available once the ${currentSeasonYear} season gets underway. Switch back to ${ACTIVE_SEASON_YEAR} to view current standings.</div>
         </div>
       `);
     }
     return;
   }
+
+  const cacheKey = isPrevSeason ? `f1_cached_standings_${currentSeasonYear}` : "f1_cached_standings";
+  const standingsUrl = isPrevSeason
+    ? `https://f1.trionine.com/api/prev_standings.json?_t=${Date.now()}`
+    : `https://f1.trionine.com/api/standings.json?_t=${Date.now()}`;
+  const cachedSeason = Number(standingsData?.MRData?.StandingsTable?.season);
+  if (standingsData && cachedSeason && cachedSeason !== currentSeasonYear) {
+    standingsData = null;
+  }
+
   let loadedFromCache = false;
 
   if (!standingsData) {
     try {
-      const cached = await api.storage.local.get("f1_cached_standings");
-      if (cached.f1_cached_standings?.data) {
-        standingsData = cached.f1_cached_standings.data;
+      const cached = await api.storage.local.get(cacheKey);
+      if (cached[cacheKey]?.data) {
+        standingsData = cached[cacheKey].data;
         renderStandings();
         loadedFromCache = true;
       }
     } catch (_) {}
 
     try {
-      const res = await fetch(`https://f1.trionine.com/api/standings.json?_t=${Date.now()}`);
+      const res = await fetch(standingsUrl);
       if (!res.ok) throw new Error('Standings fetch failed');
       standingsData = await res.json();
       await api.storage.local.set({
-        f1_cached_standings: { timestamp: Date.now(), data: standingsData }
+        [cacheKey]: { timestamp: Date.now(), data: standingsData }
       });
       renderStandings();
       return;
@@ -573,8 +586,12 @@ async function loadResults() {
   const raceSection = document.getElementById("results-race-section");
   const gridSection = document.getElementById("results-grid-section");
   const heroCard = document.getElementById("results-hero-card");
+  const resSeasonTitle = document.getElementById("results-season-title");
 
-  if (currentSeasonYear !== ACTIVE_SEASON_YEAR) {
+  const isPrevSeason = PREV_SEASON_YEAR && currentSeasonYear === PREV_SEASON_YEAR;
+  const isActiveSeason = currentSeasonYear === ACTIVE_SEASON_YEAR;
+
+  if (!isActiveSeason && !isPrevSeason) {
     if (heroCard) heroCard.style.display = "none";
     if (segControl) segControl.style.display = "none";
     if (gridSection) gridSection.style.display = "none";
@@ -584,29 +601,39 @@ async function loadResults() {
         <div class="empty-results-notice" style="text-align: center; padding: 48px 24px; color: var(--text-sub);">
           <div style="font-size: 28px; margin-bottom: 12px;">🏁</div>
           <div style="font-size: 15px; font-weight: 700; color: #fff; margin-bottom: 6px;">${currentSeasonYear} Race Results</div>
-          <div style="font-size: 12px; line-height: 1.5;">Official Grand Prix and Sprint results will appear here after each round in ${currentSeasonYear}. Switch to 2026 to view completed races.</div>
+          <div style="font-size: 12px; line-height: 1.5;">Official Grand Prix and Sprint results will appear here after each round in ${currentSeasonYear}. Switch to ${ACTIVE_SEASON_YEAR} to view completed races.</div>
         </div>
       `);
     }
     return;
   }
 
+  if (resSeasonTitle) resSeasonTitle.textContent = `${currentSeasonYear} RACE FINISHES`;
+
+  const cacheKey = isPrevSeason ? `f1_cached_results_${currentSeasonYear}` : "f1_cached_results";
+  const resultsUrl = isPrevSeason
+    ? `https://f1.trionine.com/api/prev_results.json?_t=${Date.now()}`
+    : `https://f1.trionine.com/api/results.json?_t=${Date.now()}`;
+  const qualiUrl = isPrevSeason
+    ? `https://f1.trionine.com/api/prev_qualifying.json?_t=${Date.now()}`
+    : `https://f1.trionine.com/api/qualifying.json?_t=${Date.now()}`;
+
   let loadedFromCache = false;
 
   // 1. Instant offline/startup render from local storage cache
   try {
-    const cached = await api.storage.local.get("f1_cached_results");
-    if (cached.f1_cached_results?.source === "verified-api" &&
-        Array.isArray(cached.f1_cached_results.data) &&
-        cached.f1_cached_results.data.length > 0) {
-      allResultsRaces = cached.f1_cached_results.data;
-      if (cached.f1_cached_results.qualifyingData) {
-        latestQualifyingData = cached.f1_cached_results.qualifyingData;
+    const cached = await api.storage.local.get(cacheKey);
+    if (cached[cacheKey]?.source === "verified-api" &&
+        Array.isArray(cached[cacheKey].data) &&
+        cached[cacheKey].data.length > 0) {
+      allResultsRaces = cached[cacheKey].data;
+      if (cached[cacheKey].qualifyingData) {
+        latestQualifyingData = cached[cacheKey].qualifyingData;
       }
       loadedFromCache = true;
-    } else if (cached.f1_cached_results) {
+    } else if (cached[cacheKey]) {
       // Do not resurrect Results-tab data saved before the verified API-only policy.
-      await api.storage.local.remove("f1_cached_results");
+      await api.storage.local.remove(cacheKey);
     }
   } catch (_) {}
 
@@ -624,8 +651,8 @@ async function loadResults() {
     }
 
     const [resResults, resQuali] = await Promise.all([
-      fetch(`https://f1.trionine.com/api/results.json?_t=${Date.now()}`),
-      fetch(`https://f1.trionine.com/api/qualifying.json?_t=${Date.now()}`).catch(() => null)
+      fetch(resultsUrl),
+      fetch(qualiUrl).catch(() => null)
     ]);
 
     if (!resResults.ok) throw new Error("Results fetch failed");
@@ -839,7 +866,7 @@ async function loadResults() {
     // Save fresh data to local cache for offline access
     try {
       api.storage.local.set({
-        f1_cached_results: {
+        [cacheKey]: {
           timestamp: Date.now(),
           source: "verified-api",
           data: allResultsRaces,

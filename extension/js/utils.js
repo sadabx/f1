@@ -146,8 +146,10 @@ var SPEAKER_SVG = `
 </svg>`;
 
 
-const ACTIVE_SEASON_YEAR = 2026;
-const SUPPORTED_SEASONS = [2026, 2027];
+var PREV_SEASON_YEAR = null;
+var ACTIVE_SEASON_YEAR = 2026;
+var NEXT_SEASON_YEAR = 2027;
+var SUPPORTED_SEASONS = [2026, 2027];
 
 function getFlag(raceName) {
   if (!raceName) return "🏁";
