@@ -12,9 +12,9 @@ Formula 1 real-time schedule web dashboard, companion browser extension, and fre
 ## Features
 
 ### Web Dashboard (`web/`)
-- **Real-Time Schedule:** Complete 2026 & 2027 race calendars with automatic local timezone conversion and relative countdown timers.
-- **Standings & Results:** Driver and constructor championship standings, race podium finishes, and qualifying starting grids.
-- **Static API Pipeline:** Scraped data is served from `web/api/` as static JSON for sub-second page loads.
+- **Real-Time Schedule:** Dynamic `prev` / `curr` / `next` season calendars with automatic local timezone conversion and relative countdown timers.
+- **Standings & Results:** Driver and constructor championship standings, race podium finishes, and qualifying starting grids across current and previous seasons.
+- **Static API Pipeline:** Generated during deployment in `web/api/` as static JSON for sub-second page loads.
 
 ### Browser Extension (`extension/`)
 - **Toolbar Countdown:** Live digital clock tracking the countdown to the next practice, sprint shootout, sprint, qualifying, or Grand Prix — plus optional **Formula 2 (F2)** calendar switching.
@@ -52,11 +52,13 @@ The project provides free, CORS-enabled static JSON endpoints updated automatica
 
 | Endpoint | Description |
 | :--- | :--- |
+| `https://f1.trionine.com/api/seasons.json` | Available season pointers (`prev`, `curr`, `next`, `active`) |
 | `https://f1.trionine.com/api/current.json` | Active season race calendar and weekend session schedules |
-| `https://f1.trionine.com/api/2027.json` | 2027 season race calendar preview |
-| `https://f1.trionine.com/api/standings.json` | Driver and constructor championship standings |
-| `https://f1.trionine.com/api/results.json` | Completed race results and podium finishes |
-| `https://f1.trionine.com/api/qualifying.json` | Qualifying session results (Q1, Q2, Q3) |
+| `https://f1.trionine.com/api/next.json` | Upcoming season race calendar preview |
+| `https://f1.trionine.com/api/prev.json` | Previous season race calendar |
+| `https://f1.trionine.com/api/standings.json` | Active driver and constructor championship standings (`prev_standings.json` for previous season) |
+| `https://f1.trionine.com/api/results.json` | Active completed race results and podiums (`prev_results.json` for previous season) |
+| `https://f1.trionine.com/api/qualifying.json` | Active qualifying session results (`prev_qualifying.json` for previous season) |
 
 ---
 

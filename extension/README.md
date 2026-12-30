@@ -9,7 +9,7 @@ A real-time Formula 1 & Formula 2 browser extension built to bring your [F1 Live
 
 ## Features
 
-- **Live Countdown & Weekend Sessions:** High-contrast live digital countdown to the next session, full weekend timetable in your local timezone, 2026/2027 season coverage, and an optional **Formula 2 (F2)** switcher.
+- **Live Countdown & Weekend Sessions:** High-contrast live digital countdown to the next session, full weekend timetable in your local timezone, dynamic `prev` / `curr` / `next` season coverage, and an optional **Formula 2 (F2)** switcher.
 - **Official Live Timing Tower:** Streams real-time F1 SignalR telemetry (lap/best times, intervals, leader gaps, pit indicators, tyre compounds) plus post-session final classifications.
 - **Standings, Results & Starting Grids:** Driver and Constructor championship standings, completed race podiums, and qualifying grids.
 - **Pre-Session Audio Alarm:** Plays the iconic F1 intro theme before every session start (configurable 5, 10, 15, or 30 minutes ahead) with volume and per-session filters (Practice, Sprint Shootout, Sprint, Qualifying, Grand Prix).

@@ -15,6 +15,9 @@ extension/*.zip
 extension/*.xpi
 extension/zi*
 
+# Generated web API (built at deploy time by run_api.yml)
+web/api/
+
 # Local extension test runner
 extension/tests/
 extension/package.json
