@@ -206,9 +206,12 @@ def scrape_standings(year=CURRENT_YEAR, output_path="web/api/standings.json"):
         
         standings_list = []
         for index, row in df.iterrows():
-            given_name, family_name, code = parse_driver_name(row.iloc[driver_idx])
             p_val = str(row.iloc[pos_idx]).strip()
             pts_val = str(row.iloc[pts_idx]).strip()
+            raw_drv = str(row.iloc[driver_idx]).strip()
+            if not p_val.isdigit() or "no results available" in raw_drv.lower() or "no results available" in p_val.lower():
+                continue
+            given_name, family_name, code = parse_driver_name(raw_drv)
             
             standings_list.append({
                 "position": p_val,
@@ -239,10 +242,14 @@ def scrape_standings(year=CURRENT_YEAR, output_path="web/api/standings.json"):
                     if t_pts_idx is None: t_pts_idx = 2
 
                     for _, trow in tdf.iterrows():
+                        t_pos = str(trow.iloc[t_pos_idx]).strip()
                         t_name = str(trow.iloc[t_name_idx]).strip()
+                        t_pts = str(trow.iloc[t_pts_idx]).strip()
+                        if not t_pos.isdigit() or "no results available" in t_name.lower() or "no results available" in t_pos.lower():
+                            continue
                         constructor_list.append({
-                            "position": str(trow.iloc[t_pos_idx]).strip(),
-                            "points": str(trow.iloc[t_pts_idx]).strip(),
+                            "position": t_pos,
+                            "points": t_pts,
                             "Constructor": {
                                 "constructorId": re.sub(r'[^a-z0-9]+', '_', t_name.lower()).strip('_'),
                                 "name": t_name
@@ -251,15 +258,18 @@ def scrape_standings(year=CURRENT_YEAR, output_path="web/api/standings.json"):
         except Exception as team_err:
             print(f"⚠️ Warning: Could not scrape constructor standings: {team_err}")
 
-        standings_entry = {"DriverStandings": standings_list}
-        if constructor_list:
-            standings_entry["ConstructorStandings"] = constructor_list
+        standings_lists = []
+        if standings_list or constructor_list:
+            standings_entry = {"DriverStandings": standings_list}
+            if constructor_list:
+                standings_entry["ConstructorStandings"] = constructor_list
+            standings_lists.append(standings_entry)
 
         ergast_json = {
             "MRData": {
                 "StandingsTable": {
                     "season": year,
-                    "StandingsLists": [standings_entry]
+                    "StandingsLists": standings_lists
                 }
             }
         }

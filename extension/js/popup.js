@@ -363,13 +363,21 @@ async function loadStandings() {
 function renderStandings() {
   const container = document.getElementById("standings-container");
   const list = standingsData?.MRData?.StandingsTable?.StandingsLists?.[0];
-  if (!list) {
-    setSafeContent(container, '<div class="loading-state">No standings data available.</div>');
+  const validDrivers = (list?.DriverStandings || []).filter(d => /^\d+$/.test(String(d?.position || "").trim()));
+  const validConstructors = (list?.ConstructorStandings || []).filter(c => /^\d+$/.test(String(c?.position || "").trim()));
+  if (!list || (validDrivers.length === 0 && validConstructors.length === 0)) {
+    setSafeContent(container, `
+      <div class="empty-standings-notice" style="text-align: center; padding: 48px 24px; color: var(--text-sub);">
+        <div style="font-size: 28px; margin-bottom: 12px;">🏆</div>
+        <div style="font-size: 15px; font-weight: 700; color: #fff; margin-bottom: 6px;">${currentSeasonYear} Season Standings</div>
+        <div style="font-size: 12px; line-height: 1.5;">Championship standings will appear here once the ${currentSeasonYear} season gets underway.</div>
+      </div>
+    `);
     return;
   }
 
   if (standingsSubTab === "drivers") {
-    const drivers = list.DriverStandings || [];
+    const drivers = validDrivers;
     const maxPts = Math.max(...drivers.map(d => parseFloat(d.points) || 1), 1);
 
     const driversHtml = drivers.map(d => {
@@ -405,7 +413,7 @@ function renderStandings() {
   } else {
     // Constructors Standings: prefer official ConstructorStandings (handles mid-season
     // driver swaps accurately), falling back to summing DriverStandings if absent.
-    const drivers = list.DriverStandings || [];
+    const drivers = validDrivers;
     const teamDrivers = {};
     const summedTeamMap = {};
     drivers.forEach(d => {
@@ -419,8 +427,8 @@ function renderStandings() {
       summedTeamMap[team].points += pts;
     });
 
-    const officialConstructors = Array.isArray(list.ConstructorStandings) && list.ConstructorStandings.length > 0
-      ? list.ConstructorStandings
+    const officialConstructors = validConstructors.length > 0
+      ? validConstructors
       : null;
 
     const sortedTeams = officialConstructors

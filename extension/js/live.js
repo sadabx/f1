@@ -298,12 +298,14 @@ function updateLiveTowerTitle(session, race, circuitName = "") {
     return;
   }
 
+  const raceSeason = race?.season ? Number(race.season) : null;
+  const yearPrefix = (raceSeason && raceSeason !== ACTIVE_SEASON_YEAR) ? `${raceSeason} ` : "";
   const sessionName = String(session.name || session.type || "Live Timing").toUpperCase();
   const location = String(circuitName || race?.raceName || "")
     .replace(/grand prix/gi, "")
     .trim()
     .toUpperCase();
-  title.textContent = location ? `${sessionName} • ${location}` : sessionName;
+  title.textContent = location ? `${yearPrefix}${sessionName} • ${location}` : `${yearPrefix}${sessionName}`;
 }
 
 async function loadLiveTelemetryInner() {

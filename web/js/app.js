@@ -471,8 +471,8 @@ async function fetchCustomData(seasonYear = ACTIVE_SEASON_YEAR) {
     });
 
     const standingsListObj = dd.MRData?.StandingsTable?.StandingsLists?.[0] || {};
-    const standings = standingsListObj.DriverStandings || [];
-    const constructors = standingsListObj.ConstructorStandings || [];
+    const standings = (standingsListObj.DriverStandings || []).filter(d => /^\d+$/.test(String(d?.position || "").trim()));
+    const constructors = (standingsListObj.ConstructorStandings || []).filter(c => /^\d+$/.test(String(c?.position || "").trim()));
     standings.forEach(std => {
       if (std.Driver) {
         cleanDriver(std.Driver);
